@@ -67,8 +67,13 @@ func PeekHTTPHostAndPrelude(conn net.Conn, timeouts PeekTimeouts, maxPrelude int
 		idleExt:     timeouts.IdleExtension,
 		absDeadline: timeouts.AbsDeadline,
 	}
+	var src io.Reader = rolling
+	if maxPrelude > 0 {
+		// Stop one byte past the limit, so captured still sees the overflow.
+		src = io.LimitReader(rolling, int64(maxPrelude)+1)
+	}
 	captured := newLimitedCapture(maxPrelude)
-	tee := io.TeeReader(rolling, captured)
+	tee := io.TeeReader(src, captured)
 	br := bufio.NewReader(tee)
 
 	req, rerr := http.ReadRequest(br)

@@ -257,7 +257,7 @@ func (l *Listener) handleConnection(conn net.Conn, releasePeekSlot func()) {
 			hubHostNorm := hn.Normalize(l.config.HubPublicHostname)
 			if l.acmeHandler != nil && routeKey == hubHostNorm && localPort == 80 && strings.HasPrefix(path, "/.well-known/acme-challenge/") {
 				log.Printf("INFO: Intercepting HTTP request for proxy's own hostname '%s' on :80 to handle ACME challenge", routeKey)
-				simpleHttpServer := &http.Server{Handler: l.acmeHandler, ReadHeaderTimeout: 5 * time.Second}
+				simpleHttpServer := &http.Server{Handler: l.acmeHandler, ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 64 << 10}
 				// Reinsert the bytes we consumed into the stream for the HTTP server.
 				connWithPrelude := WithPrelude(conn, prelude)
 				releasePeekSlot()
