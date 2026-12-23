@@ -32,6 +32,11 @@ import (
 const (
 	authTimeout     = 10 * time.Second
 	shutdownTimeout = 5 * time.Second
+
+	// Limits for the HTTP request that precedes the WebSocket upgrade. After
+	// it, the WebSocket deadlines and read limit apply instead.
+	hubReadHeaderTimeout = 10 * time.Second
+	hubMaxHeaderBytes    = 64 << 10
 )
 
 // hubImpl manages the lifecycle of backend and peer connections.
@@ -79,16 +84,24 @@ func (h *hubImpl) SetPeerManager(pm iface.PeerManager) {
 	h.peerManager = pm
 }
 
+// newHubHTTPServer builds the server for a hub listener (backend or peer) with
+// the hub's request header limits.
+func newHubHTTPServer(addr string, handler http.Handler, tlsConfig *tls.Config) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		TLSConfig:         tlsConfig,
+		ReadHeaderTimeout: hubReadHeaderTimeout,
+		MaxHeaderBytes:    hubMaxHeaderBytes,
+	}
+}
+
 // Run starts the Hub's HTTP servers for both backends and peers.
 func (h *hubImpl) Run() {
 	// --- Backend Server Setup (JWT Auth) ---
 	backendMux := http.NewServeMux()
 	backendMux.HandleFunc("/connect", h.handleBackendConnect)
-	h.backendServer = &http.Server{
-		Addr:      h.config.BackendListenAddress,
-		Handler:   backendMux,
-		TLSConfig: h.hubTlsConfig,
-	}
+	h.backendServer = newHubHTTPServer(h.config.BackendListenAddress, backendMux, h.hubTlsConfig)
 
 	log.Printf("INFO: Backend Hub (JWT) listening on %s", h.config.BackendListenAddress)
 	go func() {
@@ -112,11 +125,7 @@ func (h *hubImpl) Run() {
 		peerTlsConfig.SessionTicketsDisabled = true
 		peerTlsConfig.VerifyPeerCertificate = h.buildVerifyPeerCertificateFunc()
 
-		h.peerServer = &http.Server{
-			Addr:      h.config.PeerListenAddress,
-			Handler:   peerMux,
-			TLSConfig: peerTlsConfig,
-		}
+		h.peerServer = newHubHTTPServer(h.config.PeerListenAddress, peerMux, peerTlsConfig)
 
 		log.Printf("INFO: Peer Hub (mTLS) listening on %s", h.config.PeerListenAddress)
 		go func() {
